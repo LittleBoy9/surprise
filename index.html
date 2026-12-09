@@ -104,6 +104,11 @@ body.go .hud{animation:rise 1s ease 2.4s forwards}
 .note .eyebrow{transform:translateZ(50px)}
 .note-body{margin-top:22px;min-height:8em}
 .note-body p{font-family:"Instrument Serif",serif;font-size:clamp(22px,2.7vw,32px);line-height:1.35;margin-bottom:.45em}
+.bro{display:inline-block;font-family:"Bricolage Grotesque",sans-serif;font-style:normal;font-weight:800;font-size:1.12em;letter-spacing:-.03em;line-height:1;
+  padding:.08em .22em .12em;margin-right:.06em;border-radius:.22em;color:#1d0b03;transform:rotate(-3deg);
+  background:linear-gradient(100deg,#ffe09a,#ffb648 50%,#ff8d2e);box-shadow:0 0 0 1px rgba(255,210,140,.6),0 8px 28px rgba(255,140,40,.55)}
+.bro.pop{animation:broPop .7s cubic-bezier(.2,1.8,.4,1)}
+@keyframes broPop{from{transform:scale(0) rotate(-25deg)}to{transform:rotate(-3deg)}}
 .caret{display:inline-block;width:2px;height:1em;background:var(--gold);vertical-align:-.12em;margin-left:3px;animation:blink .8s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 .sign{font-family:"Instrument Serif",serif;font-style:italic;font-size:clamp(30px,3.6vw,42px);color:var(--gold);text-align:right;margin-top:18px;opacity:0;transition:opacity .8s,transform .8s cubic-bezier(.2,1.4,.4,1)}
@@ -219,7 +224,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:0 16px 48px;l
 </section>
 <section class="site-cta">
   <a class="site-card" id="siteCard" href="https://sounakdas.in" target="_blank" rel="noopener">
-    <span class="sc-eyebrow">One more surprise 👀</span>
+    <span class="sc-eyebrow">My corner of the internet 🌐</span>
     <span class="sc-url">sounakdas.in</span>
     <span class="sc-sub">I built something you'll like. Go take a look.</span>
     <span class="sc-btn">Visit my website <i>→</i></span>
@@ -236,7 +241,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:0 16px 48px;l
     <p class="won-line" id="wonLine"></p>
     <div class="voucher" id="voucher"></div>
     <div class="actions"><button class="primary" id="again">Spin again</button><button id="toNote">Read my note</button></div>
-    <a class="bonus" href="https://sounakdas.in" target="_blank" rel="noopener">🎁 One more surprise → <b>sounakdas.in</b></a>
+    <a class="bonus" href="https://sounakdas.in" target="_blank" rel="noopener">🌐 Check out my website → <b>sounakdas.in</b></a>
   </div>
 </div>
 
@@ -853,11 +858,12 @@ build().catch(err => { console.error(err); $('fallback').style.display = 'grid';
   new IntersectionObserver((ents, obs) => {
     if (!ents[0].isIntersecting || typed) return; typed = true; obs.disconnect();
     const body = $('noteBody'), caret = document.createElement('span'); caret.className = 'caret';
-    let p = 0, c = 0, el;
+    let p = 0, c = 0, el, broShown = false;
     (function type(){
       if (p >= CONFIG.note.length) { caret.remove(); $('sign').classList.add('show'); return; }
       if (c === 0) { el = document.createElement('p'); body.appendChild(el); }
-      const txt = [...CONFIG.note[p]]; el.textContent = txt.slice(0, ++c).join(''); el.appendChild(caret);
+      const txt = [...CONFIG.note[p]], cur = txt.slice(0, ++c).join('').replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
+      el.innerHTML = cur.replace(/\bBro\b/, () => `<mark class="bro${broShown ? '' : ' pop'}">Bro</mark>`); if (/\bBro\b/.test(cur)) broShown = true; el.appendChild(caret);
       if (c % 3 === 0) tone(rand(700, 900), .02, 'triangle', .012);
       if (c >= txt.length) { p++; c = 0; setTimeout(type, 380); } else setTimeout(type, reduce ? 0 : 26);
     })();
