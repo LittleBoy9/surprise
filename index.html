@@ -284,21 +284,68 @@ const mix = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i,
 })();
 
 /* ================= sound ================= */
-let actx = null, muted = false;
-function audio(){ if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (actx && actx.state === 'suspended') actx.resume(); }
-function tone(f, d, type = 'sine', v = .1, delay = 0, to){
-  if (!actx || muted) return;
+// Everything is synthesised with Web Audio: no audio files to load.
+let actx = null, master, sfxBus, musicBus, muted = false, musicOn = false;
+function audio(){
+  if (!actx) {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';   // iPhone: play even with the silent switch on
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+      master = actx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(comp).connect(actx.destination);
+      sfxBus = actx.createGain(); sfxBus.connect(master);
+      const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+      musicBus = actx.createGain(); musicBus.gain.value = .0001; musicBus.connect(lp).connect(master);
+    } catch (e) { actx = null; }
+  }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function tone(f, d, type = 'sine', v = .1, delay = 0, to, bus){
+  if (!actx) return;
   const t = actx.currentTime + delay, o = actx.createOscillator(), g = actx.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + d);
-  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + .03);
+  o.connect(g).connect(bus || sfxBus); o.start(t); o.stop(t + d + .05);
 }
 const sfx = {
-  tick(){ tone(rand(1700, 2100), .03, 'triangle', .06); },
-  open(){ tone(180, 1.1, 'sine', .12, 0, 720); tone(360, 1.1, 'triangle', .05, .05, 1440); },
-  win(){ [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, 'triangle', .11, i * .09)); tone(2093, 1.2, 'sine', .05, .5); },
+  tick(){ tone(rand(1500, 1900), .045, 'square', .07); tone(rand(3000, 3400), .02, 'triangle', .05); },
+  open(){ tone(160, 1.2, 'sine', .35, 0, 640); tone(320, 1.2, 'triangle', .14, .05, 1280); [784, 988, 1175, 1568].forEach((f, i) => tone(f, .5, 'triangle', .12, .7 + i * .08)); },
+  win(){ [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, .45, 'triangle', .22, i * .085)); [1047, 1319, 1568].forEach(f => tone(f, 1.6, 'sine', .1, .55)); },
 };
-$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+
+// soft background loop: Am – F – C – G, pads + bass + plucked arpeggio + light kick
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 55, 64], [55, 59, 62]];
+const BEAT = 60 / 92; let nextT = 0, step = 0;
+function voice(f, t, d, type, v, attack = .01){
+  const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(g).connect(musicBus); o.start(t); o.stop(t + d + .05);
+}
+function musicStep(s, t){
+  const ch = CHORDS[Math.floor(s / 8) % 4], i = s % 8;
+  if (i === 0) {
+    ch.forEach(m => { voice(mtof(m), t, BEAT * 4.2, 'triangle', .05, .5); voice(mtof(m) * 1.004, t, BEAT * 4.2, 'sine', .04, .6); });
+    voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .22, .02);
+  }
+  if (i === 4) voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .18, .02);
+  if (i === 0 || i === 4) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .22);
+    g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.0001, t + .28); o.connect(g).connect(musicBus); o.start(t); o.stop(t + .3); }
+  const arp = [0, 1, 2, 1, 2, 0, 2, 1][i];
+  voice(mtof(ch[arp] + 12), t, BEAT * .9, 'triangle', i % 2 ? .05 : .08, .005);
+}
+function startMusic(){
+  if (musicOn || !actx) return; musicOn = true;
+  nextT = actx.currentTime + .15;
+  musicBus.gain.setTargetAtTime(.7, actx.currentTime, 1.2);
+  setInterval(() => { if (!actx || actx.state !== 'running') return; while (nextT < actx.currentTime + .35) { musicStep(step++, nextT); nextT += BEAT / 2; } }, 90);
+}
+function setMuted(m){
+  muted = m; $('mute').textContent = m ? '🔇' : '🔊'; $('mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
+  if (actx) master.gain.setTargetAtTime(m ? 0 : 1, actx.currentTime, .05);
+}
+$('mute').onclick = () => { audio(); startMusic(); setMuted(!muted); };
+document.addEventListener('visibilitychange', () => { if (!actx) return; document.hidden ? actx.suspend() : actx.resume(); });
 
 /* ================= 3D scene ================= */
 const hero = $('hero'), canvas = $('gl');
@@ -635,7 +682,7 @@ hero.addEventListener('pointermove', e => {
 });
 
 $('openBtn').addEventListener('click', () => {
-  audio(); sfx.open();
+  audio(); sfx.open(); startMusic();
   $('intro').classList.add('gone'); document.body.classList.add('go');
   intro.started = true;
   if (ready) setTimeout(() => confetti(300, .9), 1900);
