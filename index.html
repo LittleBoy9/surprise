@@ -291,8 +291,8 @@ function audio(){
     try {
       if (navigator.audioSession) navigator.audioSession.type = 'playback';   // iPhone: play even with the silent switch on
       actx = new (window.AudioContext || window.webkitAudioContext)();
-      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = .003; comp.release.value = .2;
-      master = actx.createGain(); master.gain.value = muted ? 0 : 1.6; master.connect(comp).connect(actx.destination);
+      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = .001; comp.release.value = .2;
+      master = actx.createGain(); master.gain.value = muted ? 0 : 1.3; master.connect(comp).connect(actx.destination);
       sfxBus = actx.createGain(); sfxBus.connect(master);
     } catch (e) { actx = null; }
   }
@@ -328,9 +328,14 @@ let trackOn = false, tStep = 0, tNext = 0, noiseBuf, drumBus, bassBus, chordBus,
 function trackSetup(){
   noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const music = actx.createGain(); music.gain.value = .9; music.connect(master);
-  drumBus = actx.createGain(); drumBus.connect(music);
-  bassBus = actx.createGain(); bassBus.connect(music);
+  const music = actx.createGain(); music.gain.value = 1; music.connect(master);
+  const sat = actx.createWaveShaper(), curve = new Float32Array(1024);                 // gentle tanh drive = punch + audible bass on laptops
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
+  sat.curve = curve; sat.oversample = '2x';
+  const low = actx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 110; low.gain.value = 7;   // +7 dB low end
+  sat.connect(low).connect(music);
+  drumBus = actx.createGain(); drumBus.gain.value = 1.15; drumBus.connect(sat);
+  bassBus = actx.createGain(); bassBus.connect(sat);
   chordBus = actx.createGain(); chordBus.connect(music);
   leadBus = actx.createGain(); leadBus.connect(music);
   const dl = actx.createDelay(1), fb = actx.createGain(), wet = actx.createGain();   // dotted-8th echo on the hook
@@ -345,17 +350,20 @@ function noise(t, d, type, freq, q, peak, bus){
 }
 function kickDrum(t){
   const o = actx.createOscillator(), g = actx.createGain();
-  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + .13); env(g, t, 1, .002, .38);
-  o.connect(g).connect(drumBus); o.start(t); o.stop(t + .45);
-  noise(t, .012, 'highpass', 3000, .7, .25, drumBus);
-  [chordBus, bassBus].forEach(b => { b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(.3, t); b.gain.linearRampToValueAtTime(1, t + S16 * 3); });   // pump
+  o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(48, t + .08); o.frequency.exponentialRampToValueAtTime(40, t + .4); env(g, t, 1.5, .002, .48);
+  o.connect(g).connect(drumBus); o.start(t); o.stop(t + .55);
+  const sub = actx.createOscillator(), sg = actx.createGain(); sub.frequency.value = 50; env(sg, t, .7, .005, .3);
+  sub.connect(sg).connect(drumBus); sub.start(t); sub.stop(t + .4);
+  noise(t, .015, 'highpass', 2500, .7, .45, drumBus);
+  [chordBus, bassBus, leadBus].forEach(b => { b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(.15, t); b.gain.linearRampToValueAtTime(1, t + S16 * 3); });   // deeper pump
 }
-const clap = (t, v = .55) => { [0, .011, .022].forEach(o => noise(t + o, .02, 'bandpass', 1500, 1.2, v, drumBus)); noise(t + .03, .16, 'bandpass', 1300, 1, v * .7, drumBus); };
+const clap = (t, v = .75) => { [0, .011, .022].forEach(o => noise(t + o, .02, 'bandpass', 1500, 1.2, v, drumBus)); noise(t + .03, .16, 'bandpass', 1300, 1, v * .7, drumBus); };
 const hat = (t, open) => noise(t, open ? .16 : .035, 'highpass', 8000, .8, open ? .2 : .09, drumBus);
 function bass(m, t, d){
-  [['sawtooth', 1, .22], ['sine', .5, .4]].forEach(([type, mul, v]) => {
+  [['sawtooth', 1, .34, 0], ['sawtooth', 1, .2, 12], ['sine', .5, .75, 0]].forEach(([type, mul, v, dt]) => {
     const o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
-    o.type = type; o.frequency.value = mtof(m) * mul; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(220, t + d);
+    o.type = type; o.frequency.value = mtof(m) * mul; o.detune.value = dt; f.type = 'lowpass'; f.Q.value = 7;
+    f.frequency.setValueAtTime(1500, t); f.frequency.exponentialRampToValueAtTime(180, t + d);
     env(g, t, v, .005, d); o.connect(f).connect(g).connect(bassBus); o.start(t); o.stop(t + d + .05);
   });
 }
@@ -387,7 +395,7 @@ function trackStep(n, t){
   if (build) { const every = part === 14 ? 4 : (i < 8 ? 2 : 1); if (i % every === 0) clap(t, .25 + i / 40); }
   if (!breakdown && i % 4 === 2) hat(t, true);
   if ((drop || groove) && i % 2 === 1) hat(t, false);
-  if (!breakdown && !(build && part === 15) && i % 4 === 2) bass(ROOTS[c] + (i === 14 ? 12 : 0), t, S16 * 1.6);
+  if (!breakdown && !(build && part === 15)) { if (i % 4 === 2) bass(ROOTS[c] + (i === 14 ? 12 : 0), t, S16 * .95); else if (i % 4 === 3 && !groove) bass(ROOTS[c], t, S16 * .7); }
   if (breakdown && i === 0) chord(PROG[c], t, S16 * 16, .045, 1600);
   else if (!breakdown && STABS.includes(i)) chord(PROG[c], t, S16 * 1.2, groove ? .035 : .05);
   const h = HOOK[c][i]; if (h && (drop || breakdown)) lead(h, t, breakdown ? .07 : .13);
@@ -401,7 +409,7 @@ function startTrack(){
 
 function setMuted(m){
   muted = m; $('mute').textContent = m ? '🔇' : '🔊'; $('mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
-  if (actx) master.gain.setTargetAtTime(m ? 0 : 1.6, actx.currentTime, .05);
+  if (actx) master.gain.setTargetAtTime(m ? 0 : 1.3, actx.currentTime, .05);
 }
 $('mute').onclick = () => { audio(); setMuted(!muted); };
 document.addEventListener('visibilitychange', () => { if (!actx) return; document.hidden ? actx.suspend() : actx.resume(); });
