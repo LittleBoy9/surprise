@@ -80,13 +80,6 @@ body.go .hud{animation:rise 1s ease 2.4s forwards}
 .open::before{content:"";position:absolute;inset:-8px;border-radius:999px;border:1px solid rgba(255,200,120,.5);animation:halo 2s ease-out infinite}
 @keyframes halo{from{transform:scale(.9);opacity:1}to{transform:scale(1.25);opacity:0}}
 
-/* ---------- song: compact corner player ---------- */
-.song{position:fixed;left:16px;bottom:16px;z-index:40;width:200px;height:200px;border-radius:16px;overflow:hidden;background:#000;
-  border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.55);opacity:0;transform:translateY(20px);transition:opacity .6s,transform .6s}
-body.go .song{opacity:1;transform:none}
-.song iframe{width:100%;height:100%;display:block;border:0}
-@media (max-width:900px){ .song{position:relative;left:auto;bottom:auto;margin:6vh auto 0} }
-
 /* ---------- 3D thank-you flipper ---------- */
 .thanks{position:relative;padding:12vh 0 10vh;overflow:hidden}
 .flip{position:relative;height:1.6em;font-size:clamp(56px,11vw,160px);perspective:900px;margin:0 16px}
@@ -178,8 +171,6 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:0 16px 48px;l
     <button class="spin" id="spinBtn">Spin the pizza</button>
   </div>
 </section>
-
-<div class="song" id="song"><div id="ytp"></div></div>
 
 <section class="thanks" id="thanks" aria-hidden="true">
   <div class="flip" id="flip"></div>
@@ -293,7 +284,7 @@ const mix = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i,
 })();
 
 /* ================= sound ================= */
-// Spin and win effects are synthesised with Web Audio. The song comes from YouTube (below).
+// Everything is synthesised with Web Audio: effects plus an original party track. No audio files.
 let actx = null, master, sfxBus, muted = false;
 function audio(){
   if (!actx) {
@@ -320,33 +311,97 @@ const sfx = {
   win(){ [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, .5, 'triangle', .36, i * .085)); [1047, 1319, 1568].forEach(f => tone(f, 1.8, 'sine', .18, .55)); },
 };
 
-// ---- the song: official video via YouTube's player (kept visible at 200x200, as YouTube requires) ----
-const SONG_ID = 't4H_Zoh7G5A';   // Jennifer Lopez, Pitbull - On The Floor (official video)
-const SONG_START = 70;           // start at 1:10, and loop back to 1:10
-let yt = null, ytReady = false, wantSong = false, songPlaying = false;
-window.onYouTubeIframeAPIReady = () => {
-  yt = new YT.Player('ytp', {
-    videoId: SONG_ID, width: 200, height: 200,
-    playerVars: { playsinline: 1, rel: 0, start: SONG_START, controls: 0, modestbranding: 1 },
-    events: {
-      onReady: () => { ytReady = true; yt.setVolume(100); if (wantSong) playSong(); },
-      onStateChange: e => { songPlaying = e.data === YT.PlayerState.PLAYING; if (e.data === YT.PlayerState.ENDED) { yt.seekTo(SONG_START, true); yt.playVideo(); } },
-    },
-  });
-};
-(function loadYT(){ const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(sc); })();
-function playSong(){
-  wantSong = true; if (!ytReady) return;
-  if (muted) yt.mute(); else yt.unMute();
-  yt.setVolume(100); if (yt.getCurrentTime() < SONG_START - 1) yt.seekTo(SONG_START, true); yt.playVideo();
+// ---- original party track: 128 BPM, synthesised live, nothing on screen ----
+const BPM = 128, S16 = 60 / BPM / 4;
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const PROG  = [[53, 56, 60], [49, 53, 56], [56, 60, 63], [51, 55, 58]];   // Fm – Db – Ab – Eb
+const ROOTS = [41, 37, 44, 39];
+const HOOK = [                                                            // original hook, 16 steps per bar
+  [72, 0, 0, 75, 0, 0, 77, 0, 75, 0, 72, 0, 70, 0, 72, 0],
+  [68, 0, 0, 72, 0, 0, 73, 0, 72, 0, 68, 0, 65, 0, 0, 0],
+  [72, 0, 0, 75, 0, 0, 77, 0, 80, 0, 77, 0, 75, 0, 72, 0],
+  [70, 0, 0, 74, 0, 0, 75, 0, 74, 0, 70, 0, 67, 0, 70, 0],
+];
+const STABS = [0, 3, 6, 10, 12];
+let trackOn = false, tStep = 0, tNext = 0, noiseBuf, drumBus, bassBus, chordBus, leadBus;
+
+function trackSetup(){
+  noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const music = actx.createGain(); music.gain.value = .9; music.connect(master);
+  drumBus = actx.createGain(); drumBus.connect(music);
+  bassBus = actx.createGain(); bassBus.connect(music);
+  chordBus = actx.createGain(); chordBus.connect(music);
+  leadBus = actx.createGain(); leadBus.connect(music);
+  const dl = actx.createDelay(1), fb = actx.createGain(), wet = actx.createGain();   // dotted-8th echo on the hook
+  dl.delayTime.value = S16 * 3; fb.gain.value = .32; wet.gain.value = .28;
+  leadBus.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(music);
 }
-// if the browser blocked it, any later tap/click/key tries again
-['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { if (wantSong && ytReady && !songPlaying && !muted) playSong(); }, true));
+function env(g, t, peak, a, d){ g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+function noise(t, d, type, freq, q, peak, bus){
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q; env(g, t, peak, .002, d);
+  src.connect(f).connect(g).connect(bus); src.start(t); src.stop(t + d + .05); return f;
+}
+function kickDrum(t){
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + .13); env(g, t, 1, .002, .38);
+  o.connect(g).connect(drumBus); o.start(t); o.stop(t + .45);
+  noise(t, .012, 'highpass', 3000, .7, .25, drumBus);
+  [chordBus, bassBus].forEach(b => { b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(.3, t); b.gain.linearRampToValueAtTime(1, t + S16 * 3); });   // pump
+}
+const clap = (t, v = .55) => { [0, .011, .022].forEach(o => noise(t + o, .02, 'bandpass', 1500, 1.2, v, drumBus)); noise(t + .03, .16, 'bandpass', 1300, 1, v * .7, drumBus); };
+const hat = (t, open) => noise(t, open ? .16 : .035, 'highpass', 8000, .8, open ? .2 : .09, drumBus);
+function bass(m, t, d){
+  [['sawtooth', 1, .22], ['sine', .5, .4]].forEach(([type, mul, v]) => {
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+    o.type = type; o.frequency.value = mtof(m) * mul; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(220, t + d);
+    env(g, t, v, .005, d); o.connect(f).connect(g).connect(bassBus); o.start(t); o.stop(t + d + .05);
+  });
+}
+function chord(notes, t, d, v = .05, cutoff = 2400){
+  notes.forEach(m => [-8, 8].forEach(c => {
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = mtof(m + 12); o.detune.value = c; f.type = 'lowpass'; f.frequency.value = cutoff;
+    env(g, t, v, d > .5 ? .25 : .004, d); o.connect(f).connect(g).connect(chordBus); o.start(t); o.stop(t + d + .3);
+  }));
+}
+function lead(m, t, v = .13){
+  [['square', 0], ['sawtooth', 7]].forEach(([type, c]) => {
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+    o.type = type; o.frequency.value = mtof(m); o.detune.value = c; f.type = 'lowpass'; f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(900, t + .2);
+    env(g, t, v, .004, .24); o.connect(f).connect(g).connect(leadBus); o.start(t); o.stop(t + .3);
+  });
+}
+function riser(t, len){
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; src.loop = true; f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(7000, t + len);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.22, t + len); g.gain.linearRampToValueAtTime(0, t + len + .05);
+  src.connect(f).connect(g).connect(drumBus); src.start(t); src.stop(t + len + .1);
+}
+function trackStep(n, t){
+  const i = n % 16, bar = Math.floor(n / 16), part = bar % 16, c = bar % 4;   // 16-bar song: groove, drop, breakdown, build
+  const groove = part < 4, drop = part >= 4 && part < 12, breakdown = part === 12 || part === 13, build = part >= 14;
+  if (!breakdown && i % 4 === 0 && !(build && part === 15 && i >= 12)) kickDrum(t);
+  if ((groove || drop) && (i === 4 || i === 12)) clap(t);
+  if (build) { const every = part === 14 ? 4 : (i < 8 ? 2 : 1); if (i % every === 0) clap(t, .25 + i / 40); }
+  if (!breakdown && i % 4 === 2) hat(t, true);
+  if ((drop || groove) && i % 2 === 1) hat(t, false);
+  if (!breakdown && !(build && part === 15) && i % 4 === 2) bass(ROOTS[c] + (i === 14 ? 12 : 0), t, S16 * 1.6);
+  if (breakdown && i === 0) chord(PROG[c], t, S16 * 16, .045, 1600);
+  else if (!breakdown && STABS.includes(i)) chord(PROG[c], t, S16 * 1.2, groove ? .035 : .05);
+  const h = HOOK[c][i]; if (h && (drop || breakdown)) lead(h, t, breakdown ? .07 : .13);
+  if (part === 14 && i === 0) riser(t, S16 * 32);
+}
+function startTrack(){
+  if (!actx || trackOn) return; trackOn = true; trackSetup();
+  tStep = 0; tNext = actx.currentTime + .1;
+  setInterval(() => { if (actx.state !== 'running') return; if (tNext < actx.currentTime) tNext = actx.currentTime + .05; while (tNext < actx.currentTime + .2) { trackStep(tStep++, tNext); tNext += S16; } }, 40);
+}
 
 function setMuted(m){
   muted = m; $('mute').textContent = m ? '🔇' : '🔊'; $('mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
   if (actx) master.gain.setTargetAtTime(m ? 0 : 1.6, actx.currentTime, .05);
-  if (ytReady) m ? yt.mute() : yt.unMute();
 }
 $('mute').onclick = () => { audio(); setMuted(!muted); };
 document.addEventListener('visibilitychange', () => { if (!actx) return; document.hidden ? actx.suspend() : actx.resume(); });
@@ -691,7 +746,7 @@ hero.addEventListener('pointermove', e => {
 });
 
 $('openBtn').addEventListener('click', () => {
-  audio(); sfx.open(); playSong();
+  audio(); sfx.open(); startTrack();
   $('intro').classList.add('gone'); document.body.classList.add('go');
   intro.started = true;
   if (ready) setTimeout(() => confetti(300, .9), 1900);
