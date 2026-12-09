@@ -80,6 +80,25 @@ body.go .hud{animation:rise 1s ease 2.4s forwards}
 .open::before{content:"";position:absolute;inset:-8px;border-radius:999px;border:1px solid rgba(255,200,120,.5);animation:halo 2s ease-out infinite}
 @keyframes halo{from{transform:scale(.9);opacity:1}to{transform:scale(1.25);opacity:0}}
 
+/* ---------- now playing ---------- */
+.np{padding:8vh 16px 0;display:flex;justify-content:center}
+.np-card{display:flex;align-items:center;gap:22px;flex-wrap:wrap;justify-content:center;padding:16px;border-radius:24px;max-width:100%;
+  background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.03));border:1px solid var(--line);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 30px 90px rgba(0,0,0,.5),0 0 60px rgba(255,77,141,.12)}
+.np-video{width:356px;max-width:100%;aspect-ratio:16/9;min-height:200px;border-radius:14px;overflow:hidden;background:#000;flex:none}
+.np-video iframe{width:100%;height:100%;display:block;border:0}
+.np-meta{min-width:200px;padding:4px 8px}
+.np-meta h3{font-family:"Bricolage Grotesque",sans-serif;font-weight:800;font-size:28px;letter-spacing:-.03em;margin:8px 0 2px}
+.np-meta p.by{color:var(--muted);font-size:15px}
+.eq{display:inline-flex;gap:3px;align-items:flex-end;height:14px;margin-right:8px;vertical-align:-1px}
+.eq i{width:3px;height:30%;background:var(--gold);border-radius:2px}
+.playing .eq i{animation:eq .9s ease-in-out infinite}
+.playing .eq i:nth-child(2){animation-delay:-.3s}.playing .eq i:nth-child(3){animation-delay:-.6s}.playing .eq i:nth-child(4){animation-delay:-.15s}
+@keyframes eq{0%,100%{height:25%}50%{height:100%}}
+.np-btn{margin-top:14px;font-weight:700;font-size:14px;padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.07)}
+.np-hint{font-size:13px;color:var(--gold);margin-top:10px;display:none}
+.np.blocked .np-hint{display:block}
+
 /* ---------- 3D thank-you flipper ---------- */
 .thanks{position:relative;padding:12vh 0 10vh;overflow:hidden}
 .flip{position:relative;height:1.6em;font-size:clamp(56px,11vw,160px);perspective:900px;margin:0 16px}
@@ -169,6 +188,19 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:0 16px 48px;l
   <div class="hud">
     <div class="now" aria-live="polite"><span class="dot"></span><span class="lbl">Pointing at</span><span class="em" id="nowEm">🍕</span><b id="nowName">…</b></div>
     <button class="spin" id="spinBtn">Spin the pizza</button>
+  </div>
+</section>
+
+<section class="np" id="np">
+  <div class="np-card">
+    <div class="np-video"><div id="ytp"></div></div>
+    <div class="np-meta">
+      <p class="eyebrow"><span class="eq"><i></i><i></i><i></i><i></i></span>Now playing</p>
+      <h3>On the Floor</h3>
+      <p class="by">Jennifer Lopez ft. Pitbull</p>
+      <button class="np-btn" id="npBtn">Play</button>
+      <p class="np-hint">Tap the video to start the song 🎶</p>
+    </div>
   </div>
 </section>
 
@@ -340,17 +372,47 @@ function startMusic(){
   musicBus.gain.setTargetAtTime(1, actx.currentTime, .6);
   setInterval(() => { if (!actx || actx.state !== 'running') return; while (nextT < actx.currentTime + .35) { musicStep(step++, nextT); nextT += BEAT / 2; } }, 90);
 }
+// ---- the song: official video via the YouTube player (synth loop is the fallback) ----
+const SONG_ID = 't4H_Zoh7G5A';   // Jennifer Lopez, Pitbull – On The Floor (official video)
+let yt = null, ytReady = false, wantSong = false, songPlaying = false;
+window.onYouTubeIframeAPIReady = () => {
+  yt = new YT.Player('ytp', {
+    videoId: SONG_ID, width: 356, height: 200,
+    playerVars: { playsinline: 1, rel: 0, loop: 1, playlist: SONG_ID, modestbranding: 1 },
+    events: {
+      onReady: () => { ytReady = true; yt.setVolume(100); if (wantSong) playSong(); },
+      onStateChange: e => {
+        songPlaying = e.data === YT.PlayerState.PLAYING;
+        $('np').classList.toggle('playing', songPlaying);
+        $('npBtn').textContent = songPlaying ? 'Pause' : 'Play';
+        if (songPlaying) { $('np').classList.remove('blocked'); if (actx && musicBus) musicBus.gain.setTargetAtTime(.0001, actx.currentTime, .3); }
+      },
+      onError: () => { audio(); startMusic(); },
+    },
+  });
+};
+(function loadYT(){ const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { audio(); startMusic(); }; document.head.appendChild(sc); })();
+function playSong(){
+  wantSong = true;
+  if (!ytReady) { setTimeout(() => { if (!songPlaying) { audio(); startMusic(); } }, 4000); return; }
+  if (muted) yt.mute(); else yt.unMute();
+  yt.setVolume(100); yt.playVideo();
+  // if the browser blocks it (common on phones), keep the synth loop going and ask for a tap on the video
+  setTimeout(() => { if (!songPlaying) { $('np').classList.add('blocked'); audio(); startMusic(); } }, 1800);
+}
+$('npBtn').onclick = () => { if (!ytReady) return; songPlaying ? yt.pauseVideo() : (yt.unMute(), yt.playVideo()); };
+
 function setMuted(m){
   muted = m; $('mute').textContent = m ? '🔇' : '🔊'; $('mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
   if (actx) master.gain.setTargetAtTime(m ? 0 : 1.6, actx.currentTime, .05);
+  if (ytReady) m ? yt.mute() : yt.unMute();
 }
-$('mute').onclick = () => { audio(); startMusic(); setMuted(!muted); };
+$('mute').onclick = () => { audio(); setMuted(!muted); };
 document.addEventListener('visibilitychange', () => { if (!actx) return; document.hidden ? actx.suspend() : actx.resume(); });
 // music is on by default: try straight away, and start on the first tap/click/key if the browser blocked autoplay
 (function autoStart(){
-  const kick = () => { audio(); startMusic(); if (actx && actx.state === 'running') ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(e => removeEventListener(e, kick, true)); };
+  const kick = () => { audio(); if (actx && actx.state === 'running') ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(e => removeEventListener(e, kick, true)); };
   ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(e => addEventListener(e, kick, true));
-  try { audio(); startMusic(); } catch (e) {}
 })();
 
 /* ================= 3D scene ================= */
@@ -688,7 +750,7 @@ hero.addEventListener('pointermove', e => {
 });
 
 $('openBtn').addEventListener('click', () => {
-  audio(); sfx.open(); startMusic();
+  audio(); sfx.open(); playSong();
   $('intro').classList.add('gone'); document.body.classList.add('go');
   intro.started = true;
   if (ready) setTimeout(() => confetti(300, .9), 1900);
