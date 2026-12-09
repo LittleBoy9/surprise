@@ -291,10 +291,10 @@ function audio(){
     try {
       if (navigator.audioSession) navigator.audioSession.type = 'playback';   // iPhone: play even with the silent switch on
       actx = new (window.AudioContext || window.webkitAudioContext)();
-      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
-      master = actx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(comp).connect(actx.destination);
+      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = .003; comp.release.value = .2;
+      master = actx.createGain(); master.gain.value = muted ? 0 : 1.6; master.connect(comp).connect(actx.destination);
       sfxBus = actx.createGain(); sfxBus.connect(master);
-      const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+      const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
       musicBus = actx.createGain(); musicBus.gain.value = .0001; musicBus.connect(lp).connect(master);
     } catch (e) { actx = null; }
   }
@@ -308,9 +308,9 @@ function tone(f, d, type = 'sine', v = .1, delay = 0, to, bus){
   o.connect(g).connect(bus || sfxBus); o.start(t); o.stop(t + d + .05);
 }
 const sfx = {
-  tick(){ tone(rand(1500, 1900), .045, 'square', .07); tone(rand(3000, 3400), .02, 'triangle', .05); },
-  open(){ tone(160, 1.2, 'sine', .35, 0, 640); tone(320, 1.2, 'triangle', .14, .05, 1280); [784, 988, 1175, 1568].forEach((f, i) => tone(f, .5, 'triangle', .12, .7 + i * .08)); },
-  win(){ [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, .45, 'triangle', .22, i * .085)); [1047, 1319, 1568].forEach(f => tone(f, 1.6, 'sine', .1, .55)); },
+  tick(){ tone(rand(1500, 1900), .05, 'square', .16); tone(rand(3000, 3400), .025, 'triangle', .1); },
+  open(){ tone(160, 1.2, 'sine', .5, 0, 640); tone(320, 1.2, 'triangle', .22, .05, 1280); [784, 988, 1175, 1568].forEach((f, i) => tone(f, .55, 'triangle', .22, .7 + i * .08)); },
+  win(){ [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, .5, 'triangle', .36, i * .085)); [1047, 1319, 1568].forEach(f => tone(f, 1.8, 'sine', .18, .55)); },
 };
 
 // soft background loop: Am – F – C – G, pads + bass + plucked arpeggio + light kick
@@ -325,27 +325,33 @@ function voice(f, t, d, type, v, attack = .01){
 function musicStep(s, t){
   const ch = CHORDS[Math.floor(s / 8) % 4], i = s % 8;
   if (i === 0) {
-    ch.forEach(m => { voice(mtof(m), t, BEAT * 4.2, 'triangle', .05, .5); voice(mtof(m) * 1.004, t, BEAT * 4.2, 'sine', .04, .6); });
-    voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .22, .02);
+    ch.forEach(m => { voice(mtof(m), t, BEAT * 4.2, 'triangle', .12, .4); voice(mtof(m) * 1.004, t, BEAT * 4.2, 'sine', .09, .5); });
+    voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .45, .02);
   }
-  if (i === 4) voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .18, .02);
+  if (i === 4) voice(mtof(ch[0] - 24), t, BEAT * 1.8, 'sine', .38, .02);
   if (i === 0 || i === 4) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .22);
-    g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.0001, t + .28); o.connect(g).connect(musicBus); o.start(t); o.stop(t + .3); }
+    g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.0001, t + .28); o.connect(g).connect(musicBus); o.start(t); o.stop(t + .3); }
   const arp = [0, 1, 2, 1, 2, 0, 2, 1][i];
-  voice(mtof(ch[arp] + 12), t, BEAT * .9, 'triangle', i % 2 ? .05 : .08, .005);
+  voice(mtof(ch[arp] + 12), t, BEAT * .9, 'triangle', i % 2 ? .11 : .17, .005);
 }
 function startMusic(){
   if (musicOn || !actx) return; musicOn = true;
   nextT = actx.currentTime + .15;
-  musicBus.gain.setTargetAtTime(.7, actx.currentTime, 1.2);
+  musicBus.gain.setTargetAtTime(1, actx.currentTime, .6);
   setInterval(() => { if (!actx || actx.state !== 'running') return; while (nextT < actx.currentTime + .35) { musicStep(step++, nextT); nextT += BEAT / 2; } }, 90);
 }
 function setMuted(m){
   muted = m; $('mute').textContent = m ? '🔇' : '🔊'; $('mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
-  if (actx) master.gain.setTargetAtTime(m ? 0 : 1, actx.currentTime, .05);
+  if (actx) master.gain.setTargetAtTime(m ? 0 : 1.6, actx.currentTime, .05);
 }
 $('mute').onclick = () => { audio(); startMusic(); setMuted(!muted); };
 document.addEventListener('visibilitychange', () => { if (!actx) return; document.hidden ? actx.suspend() : actx.resume(); });
+// music is on by default: try straight away, and start on the first tap/click/key if the browser blocked autoplay
+(function autoStart(){
+  const kick = () => { audio(); startMusic(); if (actx && actx.state === 'running') ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(e => removeEventListener(e, kick, true)); };
+  ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(e => addEventListener(e, kick, true));
+  try { audio(); startMusic(); } catch (e) {}
+})();
 
 /* ================= 3D scene ================= */
 const hero = $('hero'), canvas = $('gl');
