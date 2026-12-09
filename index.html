@@ -322,14 +322,15 @@ const sfx = {
 
 // ---- the song: official video via YouTube's player (kept visible at 200x200, as YouTube requires) ----
 const SONG_ID = 't4H_Zoh7G5A';   // Jennifer Lopez, Pitbull - On The Floor (official video)
+const SONG_START = 70;           // start at 1:10, and loop back to 1:10
 let yt = null, ytReady = false, wantSong = false, songPlaying = false;
 window.onYouTubeIframeAPIReady = () => {
   yt = new YT.Player('ytp', {
     videoId: SONG_ID, width: 200, height: 200,
-    playerVars: { playsinline: 1, rel: 0, loop: 1, playlist: SONG_ID, controls: 0, modestbranding: 1 },
+    playerVars: { playsinline: 1, rel: 0, start: SONG_START, controls: 0, modestbranding: 1 },
     events: {
       onReady: () => { ytReady = true; yt.setVolume(100); if (wantSong) playSong(); },
-      onStateChange: e => { songPlaying = e.data === YT.PlayerState.PLAYING; },
+      onStateChange: e => { songPlaying = e.data === YT.PlayerState.PLAYING; if (e.data === YT.PlayerState.ENDED) { yt.seekTo(SONG_START, true); yt.playVideo(); } },
     },
   });
 };
@@ -337,7 +338,7 @@ window.onYouTubeIframeAPIReady = () => {
 function playSong(){
   wantSong = true; if (!ytReady) return;
   if (muted) yt.mute(); else yt.unMute();
-  yt.setVolume(100); yt.playVideo();
+  yt.setVolume(100); if (yt.getCurrentTime() < SONG_START - 1) yt.seekTo(SONG_START, true); yt.playVideo();
 }
 // if the browser blocked it, any later tap/click/key tries again
 ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { if (wantSong && ytReady && !songPlaying && !muted) playSong(); }, true));
